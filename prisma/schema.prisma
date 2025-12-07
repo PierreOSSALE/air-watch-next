@@ -1,0 +1,145 @@
+// C:\Users\djomp\Desktop\air-watch-next\prisma\schema.prisma
+
+// 1. Configuration du Client Prisma
+// C'est l'interface qui permet à votre code Next.js d'interagir avec la DB.
+generator client {
+  provider = "prisma-client-js"
+}
+
+// 2. Configuration de la Base de Données
+// Supabase utilise PostgreSQL.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ------------------------------------------
+// 3. Modèles de Données (Schéma de l'application)
+// ------------------------------------------
+
+// Modèle pour les données de qualité de l'air historique ou en temps réel.
+// Correspond aux composants comme History.tsx, AQIGauge.tsx
+model AirQualityData {
+  id               String  @id @default(cuid())
+  // Clé étrangère pour l'utilisateur si c'est une donnée personnalisée
+  userId           String? 
+  // Emplacement de la mesure
+  locationName     String
+  latitude         Float
+  longitude        Float
+  // Index de Qualité de l'Air (AQI)
+  aqiValue         Int
+  // Polluant principal (ex: PM2.5, O3, NO2)
+  dominantPollutant String
+  
+  // Niveaux de polluants
+  pm25             Float? 
+  pm10             Float?
+  o3               Float?
+  no2              Float?
+  co               Float?
+  so2              Float?
+
+  // Horodatage de la mesure
+  measurementTime  DateTime @default(now())
+  
+  // Relation avec l'utilisateur
+  user             User?    @relation(fields: [userId], references: [id])
+  
+  // Index pour optimiser les requêtes temporelles/géographiques
+  @@index([userId])
+  @@index([latitude, longitude])
+  @@index([measurementTime])
+}
+
+// Modèle pour stocker les prévisions (ForecastChart.tsx)
+model Forecast {
+  id               String  @id @default(cuid())
+  locationName     String
+  forecastTime     DateTime // Heure ou jour prévu
+  aqiPredicted     Int
+  dominantPollutant String
+  
+  @@index([locationName])
+  @@index([forecastTime])
+}
+
+// Modèle pour les utilisateurs et leurs préférences (SettingsDialog.tsx, NotificationsPanel.tsx)
+model User {
+  id               String @id @default(cuid())
+  email            String @unique
+  name             String?
+  
+  // Préférences utilisateur (ex: unité de mesure, seuil de notification)
+  // Peut être stocké en JSON si les préférences sont complexes
+  preferences      Json? 
+  
+  // Historique des mesures de l'utilisateur
+  dataHistory      AirQualityData[]
+  
+  // Paramètres pour l'authentification (si vous utilisez Supabase Auth)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  conversations Conversation[]
+}
+
+// Modèle pour les recommandations de santé (HealthRecommendations.tsx)
+// Les recommandations dépendent du niveau d'AQI.
+model HealthRecommendation {
+  id               String @id @default(cuid())
+  aqiMin           Int // AQI minimum pour cette recommandation
+  aqiMax           Int // AQI maximum
+  title            String
+  description      String
+  // Population concernée (ex: "General Public", "Sensitive Groups")
+  targetGroup      String 
+  
+  @@unique([aqiMin, aqiMax])
+}
+
+// ... autres modèles existants ...
+
+// Modèle pour les conversations
+model Conversation {
+  id        String    @id @default(cuid())
+  title     String?   // Titre auto-généré basé sur le premier message
+  userId    String?   // Optionnel si l'utilisateur est authentifié
+  user      User?     @relation(fields: [userId], references: [id])
+  messages  Message[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  archived  Boolean   @default(false)
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// Modèle pour les messages
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String       // 'user' | 'assistant' | 'system'
+  content        String
+  metadata       Json?        // Pour stocker des métadonnées (sources, citations, etc.)
+  tokens         Int?         // Nombre de tokens utilisés
+  createdAt      DateTime     @default(now())
+  
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+// Modèle pour les modèles d'IA utilisés
+model AIModel {
+  id          String   @id @default(cuid())
+  name        String   // ex: "gpt-4", "claude-3", "llama-3"
+  provider    String   // ex: "openai", "anthropic", "local"
+  maxTokens   Int
+  isActive    Boolean  @default(true)
+  temperature Float?   @default(0.7)
+  createdAt   DateTime @default(now())
+  
+  @@unique([name, provider])
+}
